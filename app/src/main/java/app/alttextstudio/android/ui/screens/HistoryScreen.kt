@@ -82,7 +82,7 @@ fun HistoryScreen(
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("Clear all history?") },
-            text = { Text("This removes all ${items.size} saved write-ups and their thumbnails from this phone. It cannot be undone.") },
+            text = { Text("This permanently deletes the descriptions and thumbnails saved on this phone.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
@@ -116,7 +116,7 @@ fun HistoryScreen(
                     modifier = Modifier.semantics { heading() },
                 )
                 Text(
-                    "${items.size} saved write-ups",
+                    if (items.size == 1) "1 saved description" else "${items.size} saved descriptions",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
