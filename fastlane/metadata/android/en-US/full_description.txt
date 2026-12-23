@@ -1,0 +1,7 @@
+Share a picture to Alt Text Intelligence or choose one from your phone. Write the details that matter to your reader, check the character count and copy the description into your post.
+
+You can write offline right away. For an offline draft, import Gemma 4 E2B or download it from Hugging Face (2.59 GB). It needs a compatible GPU and enough free memory.
+
+You can also ask Dreamer for a draft. The app asks before each upload. If you agree, it sends a copy of the photo, your description settings and an anonymous ID to Dreamer. The daily limit is ten cloud descriptions.
+
+Check generated drafts before sharing them. The app saves drafts and thumbnails in local History. You can save your edits and delete entries there.
