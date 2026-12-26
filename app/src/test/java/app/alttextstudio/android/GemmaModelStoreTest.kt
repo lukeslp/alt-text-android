@@ -24,12 +24,35 @@ class GemmaModelStoreTest {
 
     @Test fun importsAndVerifiesBeforeActivation() {
         val store = store()
-        store.copyImport(data.inputStream(), {}, {})
-        assertFalse(store.isInstalled())
-        store.activate()
+        store.importModel(data.inputStream(), {}, { assertFalse(store.isInstalled()) }, {})
         assertTrue(store.isInstalled())
         assertFalse(store.partial.exists())
         assertArrayEquals(data, store.model.readBytes())
+    }
+
+    @Test fun wrongImportsNeverSeedOrReplaceADownload() {
+        val store = store()
+        for (bad in listOf(ByteArray(4), ByteArray(data.size), ByteArray(data.size + 1))) {
+            assertThrows(GemmaModelStore.WrongModel::class.java) {
+                store.importModel(bad.inputStream(), {}, {}, {})
+            }
+            assertFalse(store.hasFiles())
+        }
+        store.partial.writeText("resume")
+        assertThrows(InterruptedException::class.java) {
+            store.importModel(data.inputStream(), { throw InterruptedException() }, {}, {})
+        }
+        assertEquals("resume", store.partial.readText())
+        assertEquals(listOf(store.partial), folder.root.listFiles()!!.toList())
+    }
+
+    @Test fun upgradingNeverResumesAnOldImport() {
+        val store = store()
+        folder.newFile(store.model.name + ".part").writeText("PNG")
+        folder.newFile(store.model.name + ".import").writeText("interrupted")
+        store.cleanInterruptedImport()
+        assertFalse(store.hasFiles())
+        assertTrue(folder.root.listFiles()!!.isEmpty())
     }
 
     @Test fun invalidReplacementPreservesVerifiedModel() {

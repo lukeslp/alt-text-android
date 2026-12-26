@@ -551,6 +551,50 @@ fun AltTextScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        val lastEdit by draft.lastEdit
+        var reviewing by remember { mutableStateOf(false) }
+        if (lastEdit.isNotBlank() && lastEdit != altText) {
+            OutlinedButton(onClick = { reviewing = true }) { Text("Review last draft") }
+            if (reviewing) {
+                AlertDialog(
+                    onDismissRequest = { reviewing = false },
+                    title = { Text("Last draft") },
+                    text = {
+                        Column {
+                            Text("Only the text was kept on this device. Your next edit replaces it.")
+                            OutlinedTextField(
+                                value = lastEdit,
+                                onValueChange = {},
+                                readOnly = true,
+                                maxLines = 6,
+                                label = { Text("Previous description") },
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        if (normalized != null && !isGenerating) {
+                            TextButton(onClick = {
+                                altText = lastEdit
+                                justCopied = false
+                                reviewing = false
+                            }) { Text("Use for this photo") }
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            draft.rememberEdit("")
+                            reviewing = false
+                        }) { Text("Discard") }
+                        TextButton(onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("alt text", lastEdit))
+                            reviewing = false
+                        }) { Text("Copy draft") }
+                        TextButton(onClick = { reviewing = false }) { Text("Close") }
+                    },
+                )
+            }
+        }
         Row(verticalAlignment = Alignment.Bottom) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -946,9 +990,16 @@ fun AltTextScreen(
                         )
                     }
 
+                    if (result?.composerKind == ComposerKind.REMOTE) {
+                        Text("Check names, spelling and accents against the photo before sharing.")
+                    }
                     OutlinedTextField(
                         value = altText,
-                        onValueChange = { altText = it; justCopied = false },
+                        onValueChange = {
+                            altText = it
+                            draft.rememberEdit(it)
+                            justCopied = false
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 3,
                         maxLines = 10,
@@ -1012,6 +1063,7 @@ fun AltTextScreen(
                                 try {
                                     saveHistory(app, entry, currentOptions(), image.bitmap)
                                     if (normalized === image && altText == entry.outputText) {
+                                        draft.rememberEdit("")
                                         result = entry
                                         fallbackNote = "Saved to History."
                                     }

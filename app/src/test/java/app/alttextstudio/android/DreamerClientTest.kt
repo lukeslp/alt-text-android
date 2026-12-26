@@ -23,6 +23,12 @@ import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 
 class DreamerClientTest {
+    @Test fun decodesEscapedAccentsAndEmojiOnlyOnce() {
+        val json = """{"description":"child\u2019s caf\u00e9 Z\u00fcrich \uD83D\uDDBC \\u0021"}"""
+        assertEquals("child’s café Zürich 🖼 \\u0021", JsonLite.stringField(json, "description"))
+        assertEquals("Café Zürich", JsonLite.stringField("""{"description":"Café Zürich"}""", "description"))
+    }
+
 
     @Test
     fun mediaTypeDetectsJpegPng() {

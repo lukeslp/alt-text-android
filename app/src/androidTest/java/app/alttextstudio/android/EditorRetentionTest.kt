@@ -123,6 +123,19 @@ class EditorRetentionTest {
         }
     }
 
+    @Test
+    fun closingAndReopeningRecoversOnlyText() {
+        withEditedPhoto { }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
+            compose.onNodeWithText("Review last draft").performScrollTo().performClick()
+            compose.onNodeWithText(EDITED_TEXT).assertExists()
+            compose.onNodeWithText("Use for this photo").assertDoesNotExist()
+            compose.onNodeWithText("Discard").performClick()
+            compose.onNodeWithText("Review last draft").assertDoesNotExist()
+        }
+    }
+
     private companion object {
         const val EDITED_TEXT = "An edited description of a red circle on blue."
     }

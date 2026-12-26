@@ -20,7 +20,17 @@ internal class GemmaModelStore(
     private val expectedSha: String = GemmaArtifact.SHA256,
 ) {
     val model = File(directory, GemmaArtifact.NAME)
-    val partial = File(directory, "${GemmaArtifact.NAME}.part")
+    // Older versions also wrote untrusted imports to .part, so never resume those bytes.
+    private val legacy = File(directory, "${GemmaArtifact.NAME}.part")
+    private val incoming = File(directory, "${GemmaArtifact.NAME}.import")
+    val partial = File(directory, "${GemmaArtifact.NAME}.download")
+
+    fun cleanInterruptedImport() {
+        for (file in listOf(legacy, incoming)) {
+            check(!file.exists() || file.delete()) { "Could not clean up the previous transfer." }
+        }
+    }
+
     private val receipt = File(directory, "${GemmaArtifact.NAME}.verified")
 
     fun isInstalled(): Boolean = model.isFile && model.length() == expectedBytes &&
@@ -34,24 +44,41 @@ internal class GemmaModelStore(
     }
 
     fun activate(checkCancelled: () -> Unit = {}) {
-        verify(partial, checkCancelled)
+        install(partial, checkCancelled)
+    }
+
+    private fun install(source: File, checkCancelled: () -> Unit) {
+        verify(source, checkCancelled)
         checkCancelled()
         // Never destroy a valid installation to activate another copy of the same pinned model.
         if (isInstalled()) {
-            check(partial.delete()) { "Could not remove duplicate model transfer." }
+            check(source.delete()) { "Could not remove duplicate model transfer." }
             return
         }
         model.parentFile!!.mkdirs()
         // Atomic same-directory replacement on Android/Linux; no delete-before-rename window.
-        java.nio.file.Files.move(partial.toPath(), model.toPath(),
+        java.nio.file.Files.move(source.toPath(), model.toPath(),
             java.nio.file.StandardCopyOption.ATOMIC_MOVE,
             java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         writeReceipt()
     }
 
-    fun copyImport(input: InputStream, checkCancelled: () -> Unit, progress: (Long) -> Unit) {
-        partial.parentFile!!.mkdirs()
-        partial.outputStream().buffered().use { output ->
+    class WrongModel : IllegalStateException("Choose the original ${GemmaArtifact.NAME} file. This file is incomplete or is a different model.")
+
+    fun importModel(input: InputStream, checkCancelled: () -> Unit, verifying: () -> Unit, progress: (Long) -> Unit) {
+        incoming.parentFile!!.mkdirs()
+        try {
+            copyImport(input, checkCancelled, progress)
+            verifying()
+            install(incoming, checkCancelled)
+            partial.delete()
+        } finally {
+            incoming.delete()
+        }
+    }
+
+    private fun copyImport(input: InputStream, checkCancelled: () -> Unit, progress: (Long) -> Unit) {
+        incoming.outputStream().buffered().use { output ->
             val buffer = ByteArray(1024 * 1024)
             var total = 0L
             while (true) {
@@ -59,7 +86,7 @@ internal class GemmaModelStore(
                 val count = input.read(buffer)
                 if (count < 0) break
                 total += count
-                check(total <= expectedBytes) { "This is not the expected Gemma model file." }
+                if (total > expectedBytes) throw WrongModel()
                 output.write(buffer, 0, count)
                 progress(total)
             }
@@ -67,6 +94,7 @@ internal class GemmaModelStore(
     }
 
     private fun verify(file: File, checkCancelled: () -> Unit) {
+        if (file == incoming && file.length() != expectedBytes) throw WrongModel()
         check(file.isFile && file.length() == expectedBytes) { "The model file is incomplete or has the wrong size." }
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered().use { input ->
@@ -79,7 +107,9 @@ internal class GemmaModelStore(
             }
         }
         val actual = digest.digest().joinToString("") { "%02x".format(it) }
-        check(MessageDigest.isEqual(actual.toByteArray(), expectedSha.toByteArray())) {
+        val matches = MessageDigest.isEqual(actual.toByteArray(), expectedSha.toByteArray())
+        if (!matches && file == incoming) throw WrongModel()
+        check(matches) {
             "The model checksum did not match. Remove the partial download and retry."
         }
     }
@@ -92,10 +122,10 @@ internal class GemmaModelStore(
             java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
 
-    fun hasFiles(): Boolean = listOf(receipt, partial, model).any { it.exists() }
+    fun hasFiles(): Boolean = listOf(receipt, partial, model, legacy, incoming).any { it.exists() }
 
     fun remove() {
-        listOf(receipt, partial, model).forEach { file ->
+        listOf(receipt, partial, model, legacy, incoming).forEach { file ->
             check(!file.exists() || file.delete()) { "Could not remove the local model file." }
         }
     }

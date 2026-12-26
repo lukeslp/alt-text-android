@@ -5,3 +5,5 @@ You can write offline right away. For an offline draft, import Gemma 4 E2B or do
 You can also ask Dreamer for a draft. The app asks before each upload. If you agree, it sends a copy of the photo, your description settings and an anonymous ID to Dreamer. The daily limit is ten cloud descriptions.
 
 Check generated drafts before sharing them. The app saves drafts and thumbnails in local History. You can save your edits and delete entries there.
+
+If you close the app, tap Review last draft to copy or discard your last edit. Draft recovery keeps the text on your device without the photo.

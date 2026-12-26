@@ -132,6 +132,7 @@ class GemmaRuntime(private val context: Context) : DeviceModelRuntime {
             catch (error: Exception) {
                 closeEngine()
                 if (!cancelled.get()) failure = when {
+                    error is GemmaModelStore.WrongModel -> error.message
                     error.message?.contains("checksum", true) == true -> "The model checksum did not match. Remove model files, then download or import again."
                     error.message?.contains("storage", true) == true -> "Not enough free storage. Free about 2.9 GB for the model and retry."
                     else -> "Gemma could not complete this step. Check the connection, storage and model file, then retry. You can still write by hand."
@@ -152,23 +153,23 @@ class GemmaRuntime(private val context: Context) : DeviceModelRuntime {
 
     fun importModel(uri: Uri) = command {
         closeEngine()
+        store.cleanInterruptedImport()
         check(context.noBackupFilesDir.usableSpace >= GemmaArtifact.BYTES + 256L * 1024 * 1024) { "Not enough storage" }
         status(GemmaStage.IMPORTING)
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
-                store.copyImport(input, ::checkCancelled) { bytes ->
+                store.importModel(input, ::checkCancelled, { status(GemmaStage.VERIFYING) }) { bytes ->
                     mutableState.value = mutableState.value.copy(bytes = bytes)
                 }
             } ?: error("Model file unavailable")
         } finally {
             runCatching { context.contentResolver.releasePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         }
-        status(GemmaStage.VERIFYING)
-        store.activate(::checkCancelled)
     }
 
     fun download() = command {
         closeEngine()
+        store.cleanInterruptedImport()
         if (store.isInstalled()) return@command
         store.partial.parentFile!!.mkdirs()
         var offset = store.partial.takeIf { it.isFile }?.length() ?: 0L

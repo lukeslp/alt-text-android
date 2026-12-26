@@ -1,0 +1,1 @@
+Recover your last edit after closing the app. Importing the wrong Gemma file no longer spoils a download. Cloud drafts now show escaped accents and emoji correctly.

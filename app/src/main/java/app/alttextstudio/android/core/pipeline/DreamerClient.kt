@@ -309,6 +309,18 @@ internal object JsonLite {
             val c = s[i]
             if (c == '\\' && i + 1 < s.length) {
                 when (s[i + 1]) {
+                    'b' -> append('\b')
+                    'f' -> append('\u000c')
+                    'u' -> {
+                        // JSON uses UTF-16 code units, including adjacent surrogate pairs.
+                        val hex = s.substring(i + 2, minOf(i + 6, s.length))
+                        if (hex.length == 4 && hex.all { it.digitToIntOrNull(16) != null }) {
+                            append(hex.toInt(16).toChar())
+                            i += 4
+                        } else {
+                            append("\\u")
+                        }
+                    }
                     'n' -> append('\n')
                     'r' -> append('\r')
                     't' -> append('\t')
