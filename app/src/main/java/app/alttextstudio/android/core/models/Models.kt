@@ -241,7 +241,7 @@ data class AltTextResult(
     val containsText: Boolean = false,
     val extractedText: String? = null,
     val detectedSubjects: List<String> = emptyList(),
-    val confidence: Confidence = Confidence.MEDIUM,
+    val confidence: Confidence? = Confidence.MEDIUM,
     val standardsNotes: List<StandardsNote> = emptyList(),
     val composerKind: ComposerKind,
 )

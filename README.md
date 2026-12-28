@@ -4,7 +4,7 @@ A yellow raincoat might be the whole point of a photo. If the post is about the 
 
 Share a photo to the app, take one, paste one or pick one from your gallery. Write a description and pick a character limit. You can copy the text, share it or save it with a thumbnail in History.
 
-If you close the app while writing, tap **Review last draft** when you reopen it. You can copy the text, discard it or use it with a photo you choose. The app keeps one manual edit on this device. It replaces that text when you type again and keeps no photo for draft recovery.
+If you close the app while writing, tap **Review last draft** when you reopen it. If you’ve picked a photo, the button is right above the text field. You can copy the text, discard it or use it with a photo you choose. The app keeps one manual edit on this device. It replaces that text when you type again and keeps no photo for draft recovery.
 
 ## Getting a draft
 

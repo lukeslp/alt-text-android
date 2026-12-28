@@ -60,7 +60,7 @@ object PostDecodeValidator {
             if (notes.none { it.ruleId == WAIRules.Id.NO_PROTECTED_ATTRIBUTE_INFER.key }) {
                 notes += WAIRules.note(WAIRules.Id.NO_PROTECTED_ATTRIBUTE_INFER)
             }
-            confidence = confidence.coerceAtMost(Confidence.LOW)
+            confidence = confidence?.coerceAtMost(Confidence.LOW)
         }
 
         alt = alt.trim()
@@ -71,7 +71,7 @@ object PostDecodeValidator {
         val normalizedExtracted = normalizeExtractedText(raw.extractedText)
 
         if (!raw.isLikelyDecorative && alt.isNotEmpty() && alt.length < 30) {
-            confidence = confidence.coerceAtMost(Confidence.LOW)
+            confidence = confidence?.coerceAtMost(Confidence.LOW)
         }
 
         return AltTextResult(

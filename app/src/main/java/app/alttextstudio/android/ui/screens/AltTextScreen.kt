@@ -44,7 +44,6 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -100,7 +99,6 @@ import app.alttextstudio.android.core.pipeline.GemmaStage
 import app.alttextstudio.android.ui.components.GemmaControls
 import app.alttextstudio.android.core.models.PipelineError
 import app.alttextstudio.android.core.pipeline.DreamerAltTextError
-import app.alttextstudio.android.core.pipeline.DreamerGenerationBudget
 import app.alttextstudio.android.core.pipeline.DreamerImageMediaType
 import app.alttextstudio.android.core.pipeline.PipelineFactory
 import app.alttextstudio.android.core.vision.ImageNormalizer
@@ -468,7 +466,11 @@ fun AltTextScreen(
     }
 
     LaunchedEffect(isGenerating, normalized, result) {
-        if (normalized == null) return@LaunchedEffect
+        if (normalized == null) {
+            // A restored scroll offset may point below the recovery button.
+            if (draft.lastEdit.value.isNotBlank()) scrollState.scrollTo(0)
+            return@LaunchedEffect
+        }
         delay(100)
         // While working, show the progress line at the bottom. Once a result
         // is in, bring the description itself into view; scrolling to the very
@@ -494,45 +496,47 @@ fun AltTextScreen(
         )
     }
 
-    if (cloudImage != null && cloudImage === normalized) {
-        AlertDialog(
-            onDismissRequest = { cloudImage = null },
-            title = {
-                Text(
-                    if (dreamerRemaining > 0) {
-                        "Cloud describe ($dreamerRemaining left today)"
-                    } else {
-                        "Cloud describe"
-                    },
-                )
+    val lastEdit by draft.lastEdit
+    val canReview = lastEdit.isNotBlank() && lastEdit != altText
+    var reviewing by remember { mutableStateOf(false) }
+    if (reviewing && canReview) {
+        ReviewDraft(
+            text = lastEdit,
+            onApply = if (normalized == null || isGenerating) null else ({
+                altText = lastEdit
+                justCopied = false
+                reviewing = false
+            }),
+            onCopy = {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("alt text", lastEdit))
+                reviewing = false
             },
-            text = {
-                Text(
-                    "Send this photo to Dreamer at api.dr.eamer.dev? A new description will replace your draft. " +
-                        "You get ${DreamerGenerationBudget.DAILY_LIMIT} free cloud descriptions per day. " +
-                        "Cancel to keep editing offline.",
-                )
+            onDiscard = {
+                draft.rememberEdit("")
+                reviewing = false
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val confirmed = cloudImage
-                        cloudImage = null
-                        scope.launch {
-                            if (confirmed === normalized) runCloudDescribe()
-                        }
-                    },
-                    enabled = dreamerRemaining > 0 && !isGenerating,
-                ) {
-                    Text("Use cloud ($dreamerRemaining left)")
+            onDismiss = { reviewing = false },
+        )
+    }
+
+    if (cloudImage != null && cloudImage === normalized && !isGenerating) {
+        CloudConfirmation(
+            remaining = dreamerRemaining,
+            onDismiss = { cloudImage = null },
+            onConfirm = {
+                val confirmed = cloudImage
+                cloudImage = null
+                scope.launch {
+                    if (confirmed != null && confirmed === normalized) runCloudDescribe()
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { cloudImage = null }) { Text("Cancel") }
             },
         )
     }
 
+    // Preserve the original for History and reporting. Its labels and checks
+    // only describe the exact text it generated, including after an undo.
+    val currentResult = result?.takeIf { it.outputText == altText }
     val reported = result
     if (showReport && reported != null) {
         ReportDescriptionDialog(
@@ -551,49 +555,8 @@ fun AltTextScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        val lastEdit by draft.lastEdit
-        var reviewing by remember { mutableStateOf(false) }
-        if (lastEdit.isNotBlank() && lastEdit != altText) {
+        if (canReview && normalized == null && altText.isEmpty()) {
             OutlinedButton(onClick = { reviewing = true }) { Text("Review last draft") }
-            if (reviewing) {
-                AlertDialog(
-                    onDismissRequest = { reviewing = false },
-                    title = { Text("Last draft") },
-                    text = {
-                        Column {
-                            Text("Only the text was kept on this device. Your next edit replaces it.")
-                            OutlinedTextField(
-                                value = lastEdit,
-                                onValueChange = {},
-                                readOnly = true,
-                                maxLines = 6,
-                                label = { Text("Previous description") },
-                            )
-                        }
-                    },
-                    confirmButton = {
-                        if (normalized != null && !isGenerating) {
-                            TextButton(onClick = {
-                                altText = lastEdit
-                                justCopied = false
-                                reviewing = false
-                            }) { Text("Use for this photo") }
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = {
-                            draft.rememberEdit("")
-                            reviewing = false
-                        }) { Text("Discard") }
-                        TextButton(onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("alt text", lastEdit))
-                            reviewing = false
-                        }) { Text("Copy draft") }
-                        TextButton(onClick = { reviewing = false }) { Text("Close") }
-                    },
-                )
-            }
         }
         Row(verticalAlignment = Alignment.Bottom) {
             Column(modifier = Modifier.weight(1f)) {
@@ -946,7 +909,8 @@ fun AltTextScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val kind = result?.composerKind
+                        val kind = currentResult?.composerKind
+                            ?: ComposerKind.MANUAL.takeIf { altText.isNotBlank() }
                         val chipColor = when (kind) {
                             ComposerKind.REMOTE -> Palette.Sage
                             ComposerKind.GEMMA -> MaterialTheme.colorScheme.primary
@@ -970,7 +934,7 @@ fun AltTextScreen(
                                 fontWeight = FontWeight.Bold,
                             )
                         }
-                        result?.takeIf { it.composerKind.isGeneratedProse }?.confidence?.let {
+                        currentResult?.takeUnless { it.composerKind == ComposerKind.REMOTE }?.confidence?.let {
                             Text(
                                 "Confidence: ${it.label}",
                                 style = MaterialTheme.typography.labelMedium,
@@ -990,8 +954,11 @@ fun AltTextScreen(
                         )
                     }
 
-                    if (result?.composerKind == ComposerKind.REMOTE) {
+                    if (currentResult?.composerKind == ComposerKind.REMOTE) {
                         Text("Check names, spelling and accents against the photo before sharing.")
+                    }
+                    if (canReview) {
+                        OutlinedButton(onClick = { reviewing = true }) { Text("Review last draft") }
                     }
                     OutlinedTextField(
                         value = altText,
@@ -1015,7 +982,7 @@ fun AltTextScreen(
                         )
                     }
 
-                    result?.longDescription?.let { long ->
+                    currentResult?.longDescription?.let { long ->
                         Text(
                             "Longer description",
                             style = MaterialTheme.typography.labelLarge,
@@ -1057,7 +1024,7 @@ fun AltTextScreen(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         onClick = {
                             val image = normalized ?: return@OutlinedButton
-                            val entry = AltTextResult(outputText = altText, composerKind = ComposerKind.MANUAL)
+                            val entry = AltTextResult(outputText = altText, confidence = null, composerKind = ComposerKind.MANUAL)
                             saving = true
                             scope.launch {
                                 try {
@@ -1085,7 +1052,7 @@ fun AltTextScreen(
                         ) {
                             Icon(Icons.Outlined.Flag, contentDescription = null)
                             Spacer(Modifier.size(8.dp))
-                            Text("Report this description")
+                            Text(if (currentResult == null) "Report original description" else "Report this description")
                         }
                     }
                 }
@@ -1093,7 +1060,7 @@ fun AltTextScreen(
 
             StandardsReportCard(
                 lengthPreset = selectedPlatform ?: prefs.lengthPreset,
-                notes = result?.standardsNotes.orEmpty(),
+                notes = currentResult?.standardsNotes.orEmpty(),
                 charCount = altText.length,
             )
         }
@@ -1282,7 +1249,7 @@ private suspend fun saveHistory(
             detectedSubjectsJson = subjectsJson,
             composerKind = result.composerKind.name,
             lengthPreset = options.lengthPreset.name,
-            confidence = result.confidence.name,
+            confidence = result.confidence?.name.orEmpty(),
             thumbnailJpeg = thumbBytes,
         ),
     )

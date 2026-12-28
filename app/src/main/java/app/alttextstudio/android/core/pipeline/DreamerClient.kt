@@ -10,7 +10,6 @@ import android.graphics.Rect
 import app.alttextstudio.android.core.models.AltTextOptions
 import app.alttextstudio.android.core.models.AltTextResult
 import app.alttextstudio.android.core.models.ComposerKind
-import app.alttextstudio.android.core.models.Confidence
 import app.alttextstudio.android.core.models.ImageTypeOverride
 import app.alttextstudio.android.core.models.PipelineError
 import app.alttextstudio.android.core.standards.WAIRules
@@ -437,7 +436,7 @@ class DreamerAltTextComposer(
 
         val raw = AltTextResult(
             outputText = remote.outputText,
-            confidence = Confidence.HIGH,
+            confidence = null, // Dreamer returns text without a confidence score.
             standardsNotes = listOf(
                 WAIRules.note(WAIRules.Id.NO_IMAGE_OF_PREFIX),
                 WAIRules.note(WAIRules.Id.LENGTH_CEILING),

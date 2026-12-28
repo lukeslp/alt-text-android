@@ -6,24 +6,37 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.view.WindowManager
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import app.alttextstudio.android.core.models.AltTextResult
+import app.alttextstudio.android.core.models.ComposerKind
+import app.alttextstudio.android.core.models.Confidence
 import app.alttextstudio.android.core.models.LengthPreset
+import app.alttextstudio.android.ui.screens.EditorDraftViewModel
+import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
-import java.io.File
 
 /** Exercises normal image intake and edits without sending any image to cloud. */
 class EditorRetentionTest {
@@ -75,6 +88,62 @@ class EditorRetentionTest {
     }
 
     @Test
+    fun editsAndRecoveryUpdateVisibleAndSpokenLabels() = withEditedPhoto { scenario ->
+        val original = "A red circle on a blue background."
+        scenario.onActivity {
+            val editor = ViewModelProvider(it)[EditorDraftViewModel::class.java]
+            // Even an older result with a score must not imply a cloud rating.
+            editor.result.value = AltTextResult(
+                outputText = original,
+                composerKind = ComposerKind.REMOTE,
+                confidence = Confidence.HIGH,
+            )
+            editor.altText.value = original
+        }
+        compose.onNodeWithText("Cloud").assertExists()
+        compose.onNodeWithText("Confidence", substring = true).assertDoesNotExist()
+        val review = compose.onNodeWithText("Review last draft").performScrollTo().assertIsDisplayed()
+        val field = compose.onNode(hasSetTextAction())
+        val gap = field.fetchSemanticsNode().positionInRoot.y - review.fetchSemanticsNode().positionInRoot.y
+        assertTrue(gap > 0 && gap < review.fetchSemanticsNode().size.height * 2)
+        review.performClick()
+        compose.onNodeWithText("Use for this photo").performScrollTo().performClick()
+        compose.onNodeWithText(EDITED_TEXT).assertExists()
+        compose.onNodeWithText("Manual").assertExists()
+        compose.onNodeWithContentDescription("Written by hand").assertExists()
+        compose.onNodeWithText("Cloud").assertDoesNotExist()
+        field.performScrollTo().performTextReplacement(original)
+        compose.onNodeWithText("Cloud").assertExists()
+        field.performTextReplacement("My replacement text")
+        compose.onNodeWithText("Manual").assertExists()
+        compose.onNodeWithContentDescription("Description ready. Cloud description.").assertDoesNotExist()
+        compose.onNodeWithText("Confidence", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun cloudWarningAndCancelAreReachableByTouch() = withEditedPhoto {
+        compose.onNodeWithText("Use cloud").performScrollTo().performClick()
+        val scroller = compose.onNode(hasScrollAction() and hasAnyAncestor(isDialog()))
+        // Run in landscape at 200% as well as on a normal portrait screen.
+        for (text in listOf("api.dr.eamer.dev", "will replace your draft", "Cancel")) {
+            val target = compose.onNodeWithText(text, substring = true)
+            fun fullyVisible(): Boolean {
+                val node = target.fetchSemanticsNode()
+                return node.boundsInRoot.height >= node.size.height - 1f && node.size.height > 0
+            }
+            for (step in 1..12) {
+                if (fullyVisible()) break
+                scroller.performTouchInput { swipeUp(startY = height * .8f, endY = height * .55f, durationMillis = 450) }
+                compose.waitForIdle()
+            }
+            assertTrue("Could not scroll to $text", fullyVisible())
+        }
+        compose.onNodeWithText("Cancel").performTouchInput { click() }
+        compose.onNodeWithText("Use cloud?").assertDoesNotExist()
+        compose.onNodeWithText(EDITED_TEXT).assertExists()
+    }
+
+    @Test
     fun editedPhotoSurvivesActivityRecreation() = withEditedPhoto { scenario ->
         scenario.recreate()
         compose.onNodeWithContentDescription("Selected photo").assertExists()
@@ -100,7 +169,7 @@ class EditorRetentionTest {
     @Test
     fun cancelCloudKeepsDraftAndQuota() = withEditedPhoto {
         compose.onNodeWithText("Use cloud").performScrollTo().performClick()
-        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Cancel").performScrollTo().performClick()
         compose.onNodeWithText(EDITED_TEXT).assertExists()
     }
 
@@ -128,10 +197,10 @@ class EditorRetentionTest {
         withEditedPhoto { }
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
-            compose.onNodeWithText("Review last draft").performScrollTo().performClick()
+            compose.onNodeWithText("Review last draft").assertIsDisplayed().performClick()
             compose.onNodeWithText(EDITED_TEXT).assertExists()
             compose.onNodeWithText("Use for this photo").assertDoesNotExist()
-            compose.onNodeWithText("Discard").performClick()
+            compose.onNodeWithText("Discard").performScrollTo().performClick()
             compose.onNodeWithText("Review last draft").assertDoesNotExist()
         }
     }

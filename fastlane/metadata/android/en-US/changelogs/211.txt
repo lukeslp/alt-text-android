@@ -1,0 +1,1 @@
+You can scroll through the cloud upload warning at large text sizes. Cloud drafts no longer show a confidence score. Editing a draft changes its label to Manual. Review last draft now sits above the text field.

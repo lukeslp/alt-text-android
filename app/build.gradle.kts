@@ -22,8 +22,8 @@ android {
         applicationId = "app.alttextstudio.android.fdroid"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
-        versionName = "1.0.12"
+        versionCode = 21
+        versionName = "1.0.13"
         if (requestedAbi != null) {
             val suffix = abiCodes.getValue(requestedAbi)
             ndk.abiFilters.add(requestedAbi)
