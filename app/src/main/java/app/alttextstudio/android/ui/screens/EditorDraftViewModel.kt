@@ -31,6 +31,7 @@ class EditorDraftViewModel(application: Application) : AndroidViewModel(applicat
     val sourceData = mutableStateOf<ByteArray?>(null)
     val altText = mutableStateOf("")
     val result = mutableStateOf<AltTextResult?>(null)
+    val manualHistoryId = mutableStateOf<String?>(null)
     val selectedPlatform = mutableStateOf<LengthPreset?>(null)
     val errorMessage = mutableStateOf<String?>(null)
     val cameraError = mutableStateOf<String?>(null)

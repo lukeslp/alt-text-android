@@ -1,0 +1,1 @@
+When you edit a saved description, the editor tells you the changes haven’t been saved to History. You can also save the description again if you deleted its History entry.

@@ -7,10 +7,13 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.view.WindowManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -171,6 +174,61 @@ class EditorRetentionTest {
         compose.onNodeWithText("Use cloud").performScrollTo().performClick()
         compose.onNodeWithText("Cancel").performScrollTo().performClick()
         compose.onNodeWithText(EDITED_TEXT).assertExists()
+    }
+
+    @Test
+    fun savedMessageTracksTheTextInHistory() = withEditedPhoto { scenario ->
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as AltTextApp
+        val dao = app.database.historyDao()
+        val before = runBlocking { dao.getAll().map { it.id }.toSet() }
+        val field = compose.onNode(hasSetTextAction())
+        val save = compose.onNodeWithText("Save to History")
+        val saved = compose.onNodeWithText("Saved to History.")
+        val unsaved = compose.onNodeWithText("Changes haven’t been saved to History.")
+        val revision = "$EDITED_TEXT Free entry."
+        fun awaitSaved() {
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(hasText("Saved to History.")).fetchSemanticsNodes().isNotEmpty()
+            }
+            save.assertIsNotEnabled()
+            unsaved.assertDoesNotExist()
+        }
+        fun saveAndWait() {
+            save.performScrollTo().assertIsEnabled().performClick()
+            awaitSaved()
+        }
+        try {
+            saveAndWait()
+            compose.onNodeWithText("History").performClick()
+            compose.onNodeWithText("Alt Text").performClick()
+            awaitSaved()
+            field.performScrollTo().performTextReplacement(revision)
+            saved.assertDoesNotExist()
+            unsaved.assertExists()
+            save.assertIsEnabled()
+            scenario.recreate()
+            saved.assertDoesNotExist()
+            unsaved.assertExists()
+            scenario.onActivity {
+                assertEquals(revision, ViewModelProvider(it)[EditorDraftViewModel::class.java].lastEdit.value)
+            }
+            assertEquals(EDITED_TEXT, runBlocking { dao.getAll().single { it.id !in before }.describeText })
+            field.performScrollTo().performTextReplacement(EDITED_TEXT)
+            awaitSaved()
+            field.performTextReplacement(revision)
+            saveAndWait()
+            val rows = runBlocking { dao.getAll().filter { it.id !in before } }
+            assertEquals(listOf(EDITED_TEXT, revision).sorted(), rows.map { it.describeText }.sorted())
+            runBlocking { dao.delete(rows.single { it.describeText == revision }.id) }
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(hasText("Saved to History.")).fetchSemanticsNodes().isEmpty()
+            }
+            save.assertIsEnabled()
+            compose.onNodeWithText(revision).assertExists()
+            saveAndWait()
+        } finally {
+            runBlocking { dao.getAll().filter { it.id !in before }.forEach { dao.delete(it.id) } }
+        }
     }
 
     @Test

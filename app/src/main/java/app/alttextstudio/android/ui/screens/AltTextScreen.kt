@@ -58,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -305,6 +306,7 @@ fun AltTextScreen(
                 }
                 altText = ""
                 result = null
+                draft.manualHistoryId.value = null
                 normalized = norm
                 sourceData = bytes
                 thumbnail = norm.bitmap
@@ -537,6 +539,22 @@ fun AltTextScreen(
     // Preserve the original for History and reporting. Its labels and checks
     // only describe the exact text it generated, including after an undo.
     val currentResult = result?.takeIf { it.outputText == altText }
+    // A manual save describes one revision. History can also delete that row
+    // while the editor is off screen.
+    val savedId = draft.manualHistoryId.value?.takeIf { result?.composerKind == ComposerKind.MANUAL }
+    val entryExists = savedId?.let { id ->
+        key(id) {
+            remember { app.database.historyDao().observeExists(id) }
+                .collectAsState(initial = null).value
+        }
+    }
+    val canSave = altText.isNotBlank() && (currentResult == null || entryExists == false)
+    val historyNote = when {
+        savedId == null -> null
+        currentResult != null && entryExists == true -> "Saved to History."
+        canSave -> "Changes haven’t been saved to History."
+        else -> null
+    }
     val reported = result
     if (showReport && reported != null) {
         ReportDescriptionDialog(
@@ -973,7 +991,7 @@ fun AltTextScreen(
                         label = { Text("Alt text") },
                     )
 
-                    fallbackNote?.let { note ->
+                    (fallbackNote ?: historyNote)?.let { note ->
                         Text(
                             note,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -1020,7 +1038,7 @@ fun AltTextScreen(
                     )
 
                     OutlinedButton(
-                        enabled = !saving && altText.isNotBlank() && altText != result?.outputText,
+                        enabled = !saving && canSave,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         onClick = {
                             val image = normalized ?: return@OutlinedButton
@@ -1028,11 +1046,12 @@ fun AltTextScreen(
                             saving = true
                             scope.launch {
                                 try {
-                                    saveHistory(app, entry, currentOptions(), image.bitmap)
+                                    val id = saveHistory(app, entry, currentOptions(), image.bitmap)
                                     if (normalized === image && altText == entry.outputText) {
                                         draft.rememberEdit("")
                                         result = entry
-                                        fallbackNote = "Saved to History."
+                                        draft.manualHistoryId.value = id
+                                        fallbackNote = null
                                     }
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
@@ -1216,7 +1235,7 @@ private suspend fun saveHistory(
     result: AltTextResult,
     options: AltTextOptions,
     bitmap: Bitmap,
-) {
+): String {
     val thumbBytes = withContext(Dispatchers.Default) {
         val scaled = if (bitmap.width > 320 || bitmap.height > 320) {
             val scale = 320f / maxOf(bitmap.width, bitmap.height)
@@ -1239,9 +1258,10 @@ private suspend fun saveHistory(
         postfix = "]",
         separator = ",",
     ) { "\"${it.replace("\"", "\\\"")}\"" }
+    val id = UUID.randomUUID().toString()
     app.database.historyDao().insert(
         HistoryEntity(
-            id = UUID.randomUUID().toString(),
+            id = id,
             createdAt = System.currentTimeMillis(),
             describeText = result.outputText,
             longDescription = result.longDescription,
@@ -1253,4 +1273,5 @@ private suspend fun saveHistory(
             thumbnailJpeg = thumbBytes,
         ),
     )
+    return id
 }

@@ -30,6 +30,9 @@ interface HistoryDao {
     @Query("SELECT * FROM history_items ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<HistoryEntity>>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM history_items WHERE id = :id)")
+    fun observeExists(id: String): Flow<Boolean>
+
     @Query("SELECT * FROM history_items ORDER BY createdAt DESC")
     suspend fun getAll(): List<HistoryEntity>
 
