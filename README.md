@@ -12,9 +12,22 @@ You can write by hand as soon as you open the app. There’s no account to set u
 
 **Gemma** works offline on compatible devices. In Settings, choose Gemma and download the 2.59 GB [model file](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/blob/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it.litertlm) or import it from storage. The app checks the file before using it. The first draft can take a while, and some phones don’t have enough memory or GPU support. Choose Write by hand to turn it off.
 
-**Use cloud** asks whether you want to send this photo to Dreamer. If you agree, the app sends a fresh JPEG without the original photo metadata, your description settings and an anonymous ID to api.dr.eamer.dev. The ID counts toward a limit of ten descriptions a day. You’ll get the same question for the next photo.
+**My server** lets you use another vision model. Open Settings → My server and enter the model ID and the base URL of an OpenAI-compatible Chat Completions server.
+
+- For a provider, use its HTTPS URL and your own API key. Your provider may charge you.
+- For a model running in another app on this phone, start its server first. Tap **Use a server on this phone** and adjust the port if needed. The default is `http://127.0.0.1:11434/v1`. This option works without an API key.
+
+Tap **Save server**. When you want a draft, tap **My server** under the photo. Check the address and model before you send it.
 
 Read the draft before you post it. Check names, any text in the picture and details that matter to your reader. Generated drafts go into History on this device. Tap Save to History to keep your edits or a description you wrote yourself.
+
+## Privacy
+
+You can write by hand or use an imported Gemma file without a network connection. If you choose Download, the app contacts Hugging Face for the model.
+
+My server starts out empty. The app encrypts the connection details and API key on this phone and excludes them from Android backup. To erase them, choose **Remove server and key** in Settings.
+
+Each time you confirm, the server gets a new JPEG without the original file metadata, instructions based on your settings and the model ID. A provider also gets the key you entered. Check how the server handles photos, even if it runs on your phone. It may forward them elsewhere.
 
 ## Android build
 

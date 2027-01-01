@@ -21,25 +21,4 @@ object PipelineFactory {
             options,
         ).takeIf { it.outputText.isNotBlank() }
     }
-
-    fun describeWithDreamer(
-        sourceData: ByteArray,
-        mediaType: String? = null,
-        options: AltTextOptions,
-        dreamerClient: DreamerAltTextClient = DreamerAltTextClient(),
-        dreamerBudget: DreamerGenerationBudget,
-        /** Prefer passing the already-normalized image so the upload skips a second decode. */
-        normalized: NormalizedImage? = null,
-    ): AltTextResult {
-        if (sourceData.isEmpty()) throw DreamerAltTextError.EmptyResponse
-        if (options.imageTypeOverride == ImageTypeOverride.DECORATIVE) {
-            throw DreamerAltTextError.EmptyResponse
-        }
-        return DreamerAltTextComposer(client = dreamerClient, budget = dreamerBudget).describe(
-            imageData = sourceData,
-            mediaType = mediaType ?: DreamerImageMediaType.detect(sourceData),
-            options = options,
-            normalized = normalized,
-        )
-    }
 }

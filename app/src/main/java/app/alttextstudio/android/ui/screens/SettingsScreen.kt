@@ -51,7 +51,7 @@ import app.alttextstudio.android.ui.components.ReferenceLink
 import app.alttextstudio.android.ui.components.openLink
 import kotlinx.coroutines.launch
 
-internal const val PRIVACY_POLICY_URL = "https://dr.eamer.dev/alt/privacy/"
+internal const val PRIVACY_POLICY_URL = "https://github.com/lukeslp/alt-text-android#privacy"
 
 internal fun appVersionLabel(versionName: String, versionCode: Int): String =
     "Version $versionName ($versionCode)"
@@ -121,6 +121,10 @@ fun SettingsScreen(
             GemmaControls(app)
         }
 
+        SettingsPanel(title = "My server") {
+            ServerSettings(app.visionServer)
+        }
+
         SettingsPanel(title = "Privacy") {
             Text(
                 "Write your own alt text or ask Gemma for a draft. Both work offline. You can import the model from a file or download it from Hugging Face.",
@@ -128,7 +132,7 @@ fun SettingsScreen(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Each time you confirm a cloud request, Dreamer receives a copy of the photo and an anonymous ID for the daily limit. History stays on this phone.",
+                "My server sends a fresh JPEG and description instructions to your chosen address after you confirm. Your draft and History stay on this phone.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )

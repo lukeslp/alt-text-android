@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Optional Gemma download and user-confirmed Dreamer requests. -->
+    <!-- Optional Gemma download and user-confirmed requests to a chosen vision server. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- TakePicture delegates to the system camera with a scoped FileProvider
          URI. Declaring CAMERA here would require a runtime grant even though
@@ -13,6 +13,7 @@
     <application
         android:name=".AltTextApp"
         android:allowBackup="false"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:appCategory="image"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"

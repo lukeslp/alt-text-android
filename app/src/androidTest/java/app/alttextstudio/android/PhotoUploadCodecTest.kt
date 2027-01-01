@@ -7,7 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.platform.app.InstrumentationRegistry
-import app.alttextstudio.android.core.pipeline.DreamerUploadCodec
+import app.alttextstudio.android.core.pipeline.PhotoUploadCodec
 import app.alttextstudio.android.core.vision.ImageNormalizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,7 +25,7 @@ import java.io.File
  * needs a device, so these run as instrumented tests. Fixtures are built in
  * code; no real photo is used.
  */
-class DreamerUploadCodecTest {
+class PhotoUploadCodecTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
@@ -40,7 +40,7 @@ class DreamerUploadCodecTest {
         assertEquals(MODEL, sourceExif.getAttribute(ExifInterface.TAG_MODEL))
         assertTrue(source.contains(CREATOR_TOOL))
 
-        val payload = DreamerUploadCodec.prepare(source)
+        val payload = PhotoUploadCodec.prepare(ImageNormalizer.normalize(source))
 
         assertEquals("image/jpeg", payload.mediaType)
         assertFalse(payload.bytes.contentEquals(source))
@@ -52,7 +52,7 @@ class DreamerUploadCodecTest {
     fun normalizedImageUploadCarriesNoSourceMetadata() {
         val source = jpegWithPhotoMetadata(width = 64, height = 32)
 
-        val payload = DreamerUploadCodec.prepare(source, ImageNormalizer.normalize(source))
+        val payload = PhotoUploadCodec.prepare(ImageNormalizer.normalize(source))
 
         assertEquals("image/jpeg", payload.mediaType)
         assertNoPhotoMetadata(payload.bytes)
@@ -66,7 +66,7 @@ class DreamerUploadCodecTest {
             orientation = ExifInterface.ORIENTATION_ROTATE_90,
         )
 
-        val payload = DreamerUploadCodec.prepare(source)
+        val payload = PhotoUploadCodec.prepare(ImageNormalizer.normalize(source))
 
         assertEquals(32 to 64, size(payload.bytes))
         val orientation = ExifInterface(ByteArrayInputStream(payload.bytes)).getAttributeInt(
@@ -95,7 +95,7 @@ class DreamerUploadCodecTest {
             out.toByteArray()
         }
 
-        val payload = DreamerUploadCodec.prepare(png)
+        val payload = PhotoUploadCodec.prepare(ImageNormalizer.normalize(png))
 
         assertEquals("image/jpeg", payload.mediaType)
         val decoded = BitmapFactory.decodeByteArray(payload.bytes, 0, payload.bytes.size)

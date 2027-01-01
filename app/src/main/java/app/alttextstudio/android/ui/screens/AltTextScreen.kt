@@ -1,6 +1,6 @@
 /*
  * File purpose: Implements the primary Android image-to-alt-text Compose workflow.
- * Primary components: image intake, optional Gemma generation, explicit Dreamer consent, history saving.
+ * Primary components: image intake, optional Gemma generation, explicit server consent, history saving.
  * Inputs/outputs: Accepts image bytes from picker, clipboard, and share intent; emits editable results and local history.
  */
 package app.alttextstudio.android.ui.screens
@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
-import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Download
@@ -99,8 +98,10 @@ import app.alttextstudio.android.core.models.LocalBackend
 import app.alttextstudio.android.core.pipeline.GemmaStage
 import app.alttextstudio.android.ui.components.GemmaControls
 import app.alttextstudio.android.core.models.PipelineError
-import app.alttextstudio.android.core.pipeline.DreamerAltTextError
-import app.alttextstudio.android.core.pipeline.DreamerImageMediaType
+import app.alttextstudio.android.core.pipeline.VisionClient
+import app.alttextstudio.android.core.pipeline.VisionServer
+import app.alttextstudio.android.core.pipeline.VisionServerError
+import app.alttextstudio.android.core.pipeline.ImageMediaType
 import app.alttextstudio.android.core.pipeline.PipelineFactory
 import app.alttextstudio.android.core.vision.ImageNormalizer
 import app.alttextstudio.android.core.vision.NormalizedImage
@@ -124,7 +125,7 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 
-private enum class GenerationSource { CLOUD, ON_DEVICE }
+private enum class GenerationSource { SERVER, ON_DEVICE }
 
 internal enum class ResultActionLayout { GRID, STACKED }
 
@@ -152,7 +153,6 @@ fun AltTextScreen(
     val loadedPrefs by app.preferences.flow.collectAsState(initial = null)
     val prefs = loadedPrefs ?: DescribePreferences.Snapshot()
     val gemmaState by app.gemma.state.collectAsState()
-    val budget = app.dreamerBudget
 
     val draft: EditorDraftViewModel = viewModel()
     var thumbnail by draft.thumbnail
@@ -168,10 +168,12 @@ fun AltTextScreen(
     var saving by remember { mutableStateOf(false) }
     var justCopied by remember { mutableStateOf(false) }
     var selectedPlatform by draft.selectedPlatform
-    var dreamerRemaining by remember { mutableIntStateOf(budget.remaining()) }
+    var serverSetup by remember { mutableStateOf(false) }
+    var pendingServer by remember { mutableStateOf<VisionServer?>(null) }
+    var loadingServer by remember { mutableStateOf(false) }
     var generationSource by remember { mutableStateOf(GenerationSource.ON_DEVICE) }
     var progressStage by remember { mutableIntStateOf(0) }
-    var cloudImage by remember { mutableStateOf<NormalizedImage?>(null) }
+    var serverImage by remember { mutableStateOf<NormalizedImage?>(null) }
     var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingCameraUri by rememberSaveable { mutableStateOf<String?>(null) }
     var photoSaveMessage by draft.photoSaveMessage
@@ -186,8 +188,8 @@ fun AltTextScreen(
         imageTypeOverride = prefs.imageTypeOverride,
     )
 
-    fun shouldAttemptCloud(): Boolean =
-        dreamerRemaining > 0 && prefs.imageTypeOverride != ImageTypeOverride.DECORATIVE
+    fun shouldAttemptServer(): Boolean =
+        !loadingServer && prefs.imageTypeOverride != ImageTypeOverride.DECORATIVE
 
     suspend fun generateOnDevice() {
         val norm = normalized ?: return
@@ -221,36 +223,27 @@ fun AltTextScreen(
             if (System.identityHashCode(normalized) != launchToken) return
             errorMessage = e.message ?: "Something went wrong."
         } finally {
-            dreamerRemaining = budget.remaining()
             isGenerating = false
             activeGeneration = null
         }
     }
 
-    suspend fun runCloudDescribe() {
+    suspend fun runServerDescribe(server: VisionServer) {
         // Snapshot at launch so a mid-flight Replace can't pair this response
         // with a different image's thumbnail / identity.
-        val bytes = sourceData ?: return
         val launchNorm = normalized ?: return
         val launchBitmap = launchNorm.bitmap
         val launchToken = System.identityHashCode(launchNorm)
         if (isGenerating) return
         activeGeneration = currentCoroutineContext().job
-        generationSource = GenerationSource.CLOUD
+        generationSource = GenerationSource.SERVER
         isGenerating = true
         errorMessage = null
         fallbackNote = null
         try {
             val options = currentOptions()
             val described = withContext(Dispatchers.IO) {
-                PipelineFactory.describeWithDreamer(
-                    sourceData = bytes,
-                    options = options,
-                    dreamerBudget = budget,
-                    // The upload is a JPEG encoded from these upright pixels,
-                    // so no photo metadata leaves the phone.
-                    normalized = launchNorm,
-                )
+                VisionClient.describe(server, launchNorm, options)
             }
             // Drop stale completions if the user replaced the image mid-request.
             if (System.identityHashCode(normalized) != launchToken) return
@@ -262,15 +255,14 @@ fun AltTextScreen(
         } catch (e: Exception) {
             if (System.identityHashCode(normalized) != launchToken) return
             val reason = when (e) {
-                is DreamerAltTextError -> e.userMessage
-                is IOException -> "Cloud describe could not reach the server. Check your connection."
-                else -> "Cloud describe could not finish."
+                is VisionServerError -> e.explanation
+                is IOException -> "Couldn’t reach your server. Check the address and connection."
+                else -> "Couldn’t finish the description."
             }
             isGenerating = false
             activeGeneration = null
             fallbackNote = "$reason You can keep editing here."
         } finally {
-            dreamerRemaining = budget.remaining()
             isGenerating = false
             activeGeneration = null
         }
@@ -283,14 +275,27 @@ fun AltTextScreen(
         }
     }
 
-    fun requestCloudDescribe() {
-        if (!shouldAttemptCloud()) {
-            errorMessage = "You’ve used today’s cloud descriptions. You can still write here."
-            return
+    fun requestServerDescribe() {
+        val image = normalized ?: return
+        if (!shouldAttemptServer()) return
+        loadingServer = true
+        scope.launch {
+            try {
+                val server = withContext(Dispatchers.IO) { app.visionServer.load() }
+                if (image !== normalized || isGenerating) return@launch
+                if (server == null) serverSetup = true
+                else {
+                    pendingServer = server
+                    serverImage = image
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                serverSetup = true
+            } finally {
+                loadingServer = false
+            }
         }
-        // Every upload begins with an explicit action, even when the user has
-        // previously granted consent. A local failure never reaches here.
-        cloudImage = normalized
     }
 
     fun ingestBytes(bytes: ByteArray) {
@@ -299,7 +304,9 @@ fun AltTextScreen(
             cameraError = null
             photoSaveMessage = null
             fallbackNote = null
-            cloudImage = null
+            serverImage = null
+            pendingServer = null
+            serverSetup = false
             try {
                 val norm = withContext(Dispatchers.Default) {
                     ImageNormalizer.normalize(bytes)
@@ -486,10 +493,10 @@ fun AltTextScreen(
     }
 
     val progressLines = when (generationSource) {
-        GenerationSource.CLOUD -> listOf(
-            "Sending for analysis…",
+        GenerationSource.SERVER -> listOf(
+            "Sending the photo to your server…",
             "Writing the description…",
-            "Still working — the cloud service can take a few seconds…",
+            "Waiting for your server…",
         )
         GenerationSource.ON_DEVICE -> listOf(
             "Looking at your image…",
@@ -522,15 +529,26 @@ fun AltTextScreen(
         )
     }
 
-    if (cloudImage != null && cloudImage === normalized && !isGenerating) {
-        CloudConfirmation(
-            remaining = dreamerRemaining,
-            onDismiss = { cloudImage = null },
+    if (serverSetup) {
+        EditorDialog("Set up My server", { serverSetup = false }) {
+            ServerSettings(app.visionServer) {
+                serverSetup = false
+                fallbackNote = "Server saved. Tap My server to review before sending."
+            }
+            OutlinedButton(onClick = { serverSetup = false }) { Text("Cancel") }
+        }
+    }
+    val server = pendingServer
+    if (server != null && serverImage != null && serverImage === normalized && !isGenerating) {
+        ServerConfirmation(
+            server = server,
+            onDismiss = { serverImage = null; pendingServer = null },
             onConfirm = {
-                val confirmed = cloudImage
-                cloudImage = null
+                val confirmed = serverImage
+                serverImage = null
+                pendingServer = null
                 scope.launch {
-                    if (confirmed != null && confirmed === normalized) runCloudDescribe()
+                    if (confirmed != null && confirmed === normalized) runServerDescribe(server)
                 }
             },
         )
@@ -591,33 +609,6 @@ fun AltTextScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Surface(
-                color = MaterialTheme.colorScheme.onBackground,
-                shape = RoundedCornerShape(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .padding(horizontal = 10.dp, vertical = 7.dp)
-                        .semantics {
-                            contentDescription = "$dreamerRemaining cloud descriptions remaining today"
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(
-                        Icons.Outlined.Cloud,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.background,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = "$dreamerRemaining",
-                        color = MaterialTheme.colorScheme.background,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
         }
 
         Surface(
@@ -646,7 +637,7 @@ fun AltTextScreen(
                                 .padding(10.dp),
                         ) {
                             Text(
-                                text = sourceData?.let { DreamerImageMediaType.detect(it) } ?: "image",
+                                text = sourceData?.let { ImageMediaType.detect(it) } ?: "image",
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                 color = MaterialTheme.colorScheme.background,
                                 style = MaterialTheme.typography.labelSmall,
@@ -778,7 +769,7 @@ fun AltTextScreen(
                         OutlinedButton(
                             onClick = {
                                 photoSaveMessage = null
-                                val extension = when (sourceData?.let(DreamerImageMediaType::detect)) {
+                                val extension = when (sourceData?.let(ImageMediaType::detect)) {
                                     "image/png" -> "png"
                                     "image/gif" -> "gif"
                                     "image/webp" -> "webp"
@@ -818,7 +809,7 @@ fun AltTextScreen(
                             prefs.localBackend == LocalBackend.GEMMA && gemmaState.installed ->
                                 "Gemma drafts alt text on this phone. Check the details before you share it."
                             else ->
-                                "Write your own alt text or set up Gemma for offline drafts. Dreamer asks before sending each photo."
+                                "Write by hand, use Gemma offline or connect your own vision server in Settings."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -930,7 +921,7 @@ fun AltTextScreen(
                         val kind = currentResult?.composerKind
                             ?: ComposerKind.MANUAL.takeIf { altText.isNotBlank() }
                         val chipColor = when (kind) {
-                            ComposerKind.REMOTE -> Palette.Sage
+                            ComposerKind.REMOTE, ComposerKind.SERVER -> Palette.Sage
                             ComposerKind.GEMMA -> MaterialTheme.colorScheme.primary
                             else -> Palette.HeuristicLight
                         }
@@ -972,7 +963,7 @@ fun AltTextScreen(
                         )
                     }
 
-                    if (currentResult?.composerKind == ComposerKind.REMOTE) {
+                    if (currentResult?.composerKind == ComposerKind.REMOTE || currentResult?.composerKind == ComposerKind.SERVER) {
                         Text("Check names, spelling and accents against the photo before sharing.")
                     }
                     if (canReview) {
@@ -1016,7 +1007,7 @@ fun AltTextScreen(
                         againEnabled = prefs.localBackend == LocalBackend.GEMMA && gemmaState.installed &&
                             !gemmaState.busy && normalized != null && !isGenerating &&
                             prefs.imageTypeOverride != ImageTypeOverride.DECORATIVE,
-                        cloudEnabled = sourceData != null && shouldAttemptCloud() && !isGenerating,
+                        serverEnabled = sourceData != null && shouldAttemptServer() && !isGenerating,
                         onCopy = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText("alt text", altText))
@@ -1034,7 +1025,7 @@ fun AltTextScreen(
                             context.startActivity(Intent.createChooser(send, "Share alt text"))
                         },
                         onAgain = { beginDescribeForLoadedImage() },
-                        onCloud = ::requestCloudDescribe,
+                        onServer = ::requestServerDescribe,
                     )
 
                     OutlinedButton(
@@ -1094,11 +1085,11 @@ internal fun ResultActions(
     copyEnabled: Boolean,
     shareEnabled: Boolean,
     againEnabled: Boolean,
-    cloudEnabled: Boolean,
+    serverEnabled: Boolean,
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onAgain: () -> Unit,
-    onCloud: () -> Unit,
+    onServer: () -> Unit,
 ) {
     val fontScale = LocalDensity.current.fontScale
 
@@ -1137,13 +1128,13 @@ internal fun ResultActions(
                         Text("Use Gemma")
                     }
                     OutlinedButton(
-                        onClick = onCloud,
-                        enabled = cloudEnabled,
+                        onClick = onServer,
+                        enabled = serverEnabled,
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp),
                     ) {
-                        Text("Use cloud")
+                        Text("My server")
                     }
                 }
             }
@@ -1173,13 +1164,13 @@ internal fun ResultActions(
                     Text("Use Gemma")
                 }
                 OutlinedButton(
-                    onClick = onCloud,
-                    enabled = cloudEnabled,
+                    onClick = onServer,
+                    enabled = serverEnabled,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
                 ) {
-                    Text("Use cloud")
+                    Text("My server")
                 }
             }
         }

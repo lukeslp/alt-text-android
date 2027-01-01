@@ -1,6 +1,7 @@
 package app.alttextstudio.android
 
 import android.content.Intent
+import app.alttextstudio.android.core.pipeline.VisionServer
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -75,12 +76,10 @@ class EditorRetentionTest {
                     compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
                 }
                 compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement(EDITED_TEXT)
-                val quota = app.dreamerBudget.remaining()
                 val historyCount = runBlocking { app.database.historyDao().getAll().size }
                 assertEquals(initialCount, historyCount)
                 test(scenario)
                 compose.waitForIdle()
-                assertEquals(quota, app.dreamerBudget.remaining())
                 assertEquals(historyCount, runBlocking { app.database.historyDao().getAll().size })
             }
         } finally {
@@ -123,12 +122,31 @@ class EditorRetentionTest {
         compose.onNodeWithText("Confidence", substring = true).assertDoesNotExist()
     }
 
+    private fun withServer(test: () -> Unit) {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as AltTextApp
+        val store = app.visionServer
+        val old = store.load()
+        try {
+            store.save(VisionServer.create("https://example.org/v1", "vision", "test-only"))
+            withEditedPhoto { test() }
+        } finally {
+            if (old == null) store.forget() else store.save(old)
+        }
+    }
+
+    private fun requestServer() {
+        compose.onNodeWithText("My server").performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test
-    fun cloudWarningAndCancelAreReachableByTouch() = withEditedPhoto {
-        compose.onNodeWithText("Use cloud").performScrollTo().performClick()
+    fun serverWarningAndCancelAreReachableByTouch() = withServer {
+        requestServer()
         val scroller = compose.onNode(hasScrollAction() and hasAnyAncestor(isDialog()))
         // Run in landscape at 200% as well as on a normal portrait screen.
-        for (text in listOf("api.dr.eamer.dev", "will replace your draft", "Cancel")) {
+        for (text in listOf("example.org", "will replace your draft", "may charge you", "Cancel")) {
             val target = compose.onNodeWithText(text, substring = true)
             fun fullyVisible(): Boolean {
                 val node = target.fetchSemanticsNode()
@@ -142,7 +160,7 @@ class EditorRetentionTest {
             assertTrue("Could not scroll to $text", fullyVisible())
         }
         compose.onNodeWithText("Cancel").performTouchInput { click() }
-        compose.onNodeWithText("Use cloud?").assertDoesNotExist()
+        compose.onNodeWithText("Send this photo?").assertDoesNotExist()
         compose.onNodeWithText(EDITED_TEXT).assertExists()
     }
 
@@ -170,8 +188,8 @@ class EditorRetentionTest {
     }
 
     @Test
-    fun cancelCloudKeepsDraftAndQuota() = withEditedPhoto {
-        compose.onNodeWithText("Use cloud").performScrollTo().performClick()
+    fun cancelServerKeepsDraft() = withServer {
+        requestServer()
         compose.onNodeWithText("Cancel").performScrollTo().performClick()
         compose.onNodeWithText(EDITED_TEXT).assertExists()
     }

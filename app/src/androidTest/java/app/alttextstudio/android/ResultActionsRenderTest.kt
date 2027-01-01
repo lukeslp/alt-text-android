@@ -47,9 +47,9 @@ class ResultActionsRenderTest {
                         ResultActions(
                             justCopied = copied.value,
                             copyEnabled = true, shareEnabled = true,
-                            againEnabled = true, cloudEnabled = true,
+                            againEnabled = true, serverEnabled = true,
                             onCopy = { clicks[0]++ }, onShare = { clicks[1]++ },
-                            onAgain = { clicks[2]++ }, onCloud = { clicks[3]++ },
+                            onAgain = { clicks[2]++ }, onServer = { clicks[3]++ },
                         )
                     }
                 }
@@ -62,7 +62,7 @@ class ResultActionsRenderTest {
                     compose.runOnIdle { sizing.value = width to scale; copied.value = isCopied }
                     compose.mainClock.advanceTimeByFrame()
                     compose.waitForIdle()
-                    val labels = listOf(if (isCopied) "Copied" else "Copy", "Share", "Use Gemma", "Use cloud")
+                    val labels = listOf(if (isCopied) "Copied" else "Copy", "Share", "Use Gemma", "My server")
                     val bounds = labels.map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
                     labels.forEach { label ->
                         val button = compose.onNodeWithText(label)

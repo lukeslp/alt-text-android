@@ -1,6 +1,6 @@
 /*
  * File purpose: Initializes process-wide Android app dependencies.
- * Primary components: AltTextApp database, preferences, Dreamer budget, and device-model runtime.
+ * Primary components: AltTextApp database, preferences, optional vision server, and device-model runtime.
  * Inputs/outputs: Android Application startup creates shared local service instances for Compose screens.
  */
 package app.alttextstudio.android
@@ -14,7 +14,7 @@ import android.content.ComponentCallbacks2
 import app.alttextstudio.android.core.pipeline.GemmaRuntime
 import app.alttextstudio.android.core.pipeline.DeviceModelRuntime
 import app.alttextstudio.android.core.models.LocalBackend
-import app.alttextstudio.android.core.pipeline.DreamerGenerationBudget
+import app.alttextstudio.android.data.VisionServerStore
 import app.alttextstudio.android.data.AppDatabase
 import app.alttextstudio.android.data.DescribePreferences
 
@@ -23,7 +23,7 @@ class AltTextApp : Application() {
         private set
     lateinit var preferences: DescribePreferences
         private set
-    lateinit var dreamerBudget: DreamerGenerationBudget
+    lateinit var visionServer: VisionServerStore
         private set
     lateinit var gemma: GemmaRuntime
         private set
@@ -37,7 +37,7 @@ class AltTextApp : Application() {
         super.onCreate()
         database = AppDatabase.get(this)
         preferences = DescribePreferences(this)
-        dreamerBudget = DreamerGenerationBudget.create(this)
+        visionServer = VisionServerStore(this)
         gemma = GemmaRuntime(this)
         val handler = Handler(Looper.getMainLooper())
         val release = Runnable { gemma.unload() }

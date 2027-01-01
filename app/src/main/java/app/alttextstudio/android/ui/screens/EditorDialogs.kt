@@ -1,5 +1,6 @@
 package app.alttextstudio.android.ui.screens
 
+import app.alttextstudio.android.core.pipeline.VisionServer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +25,7 @@ import androidx.compose.ui.window.Dialog
 // Let the actions scroll with the message. In a short window the buttons alone
 // can use all the space an AlertDialog would have left for the warning.
 @Composable
-private fun EditorDialog(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun EditorDialog(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier.fillMaxWidth().semantics { paneTitle = title },
@@ -43,20 +44,22 @@ private fun EditorDialog(title: String, onDismiss: () -> Unit, content: @Composa
 }
 
 @Composable
-internal fun CloudConfirmation(
-    remaining: Int,
+internal fun ServerConfirmation(
+    server: VisionServer,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    EditorDialog("Use cloud?", onDismiss) {
-        Text("Send this photo to Dreamer at api.dr.eamer.dev?")
-        Text("A new description will replace your draft.")
-        Text(if (remaining == 1) "You have one cloud description left today." else
-            "You have $remaining cloud descriptions left today.")
+    EditorDialog("Send this photo?", onDismiss) {
+        Text(server.endpoint.toString())
+        Text("Model: ${server.model}")
+        Text("This sends a JPEG and description instructions. A new description will replace your draft.")
+        Text(when {
+            server.loopback -> "Another app on this phone will receive the photo. Only continue if you trust it."
+            server.usesKey -> "This server will receive your API key and may charge you."
+            else -> "Only continue if you trust this server with your photo."
+        })
         OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
-        Button(onClick = onConfirm, enabled = remaining > 0, modifier = Modifier.fillMaxWidth()) {
-            Text("Use cloud ($remaining left)")
-        }
+        Button(onClick = onConfirm, modifier = Modifier.fillMaxWidth()) { Text("Send photo") }
     }
 }
 

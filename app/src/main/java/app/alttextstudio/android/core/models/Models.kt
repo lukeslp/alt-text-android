@@ -29,13 +29,15 @@ enum class Confidence {
 enum class ComposerKind {
     MANUAL,
     GEMMA,
-    REMOTE;
+    REMOTE,
+    SERVER;
 
     val label: String
         get() = when (this) {
             MANUAL -> "Written by hand"
             GEMMA -> "Gemma offline description"
             REMOTE -> "Cloud description"
+            SERVER -> "Custom server description"
         }
 
     val chipLabel: String
@@ -43,10 +45,11 @@ enum class ComposerKind {
             MANUAL -> "Manual"
             GEMMA -> "Gemma · offline"
             REMOTE -> "Cloud"
+            SERVER -> "Server"
         }
 
     val isGeneratedProse: Boolean
-        get() = this == GEMMA || this == REMOTE
+        get() = this != MANUAL
 }
 
 enum class LocalBackend(val label: String) {
